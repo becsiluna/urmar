@@ -15,11 +15,12 @@
     let referrer = '';
     try { referrer = new URL(document.referrer).hostname; } catch {}
     navigator.sendBeacon(`${url}/functions/v1/collect`, JSON.stringify({
-        site, sid: sid(), type, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, path: path.slice(0, 300), browser,
-        device: /Mobi/.test(ua) ? 'Mobil' : 'Desktop/tabletă',
+        site, sid: sid(), type, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, path: path.slice(0, 300),
+      browser: `${browser} / ${/Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : 'Linux/altul'}`,
+        device: `${/Mobi/.test(ua) ? 'Mobil' : 'Desktop/tabletă'} ${screen.width}x${screen.height}`.slice(0, 30),
         referrer: referrer === location.hostname ? '' : referrer.slice(0, 200),
         campaign: ['utm_source', 'utm_medium', 'utm_campaign'].map(k => q.get(k)).filter(Boolean).join(' / ').slice(0, 200),
-        paid: ['gclid', 'fbclid', 'msclkid'].some(k => q.has(k)) || ['cpc', 'ppc', 'paid'].includes(q.get('utm_medium'))
+        paid: ['gclid', 'msclkid'].some(k => q.has(k)) || ['cpc', 'ppc', 'paid'].includes(q.get('utm_medium'))
     }));
   };
   const view = () => {
