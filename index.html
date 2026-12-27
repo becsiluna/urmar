@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.supabase.co https://www.googleapis.com">
+<title>Urmar: trafic și SEO</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#16232e,#e6eef2);--bg:light-dark(#f3f7f8,#0f1a22);--line:light-dark(#c5d5da,#2c404d);--hi:light-dark(#00707a,#4fd1d9)}
+body{max-width:70rem;margin:auto;padding:1.5rem;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{color:var(--hi)}input,select,button{font:inherit;padding:.45rem .6rem;max-width:100%}
+form{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
+#out,#seo{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr))}
+h2{font-size:1rem;border-bottom:2px solid var(--hi)}
+table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--line);padding:.3rem;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Urmar</h1>
+<p id="msg" role="status"></p>
+<form id="login">
+  <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" required autocomplete="username">
+  <input id="pass" type="password" placeholder="Parolă" aria-label="Parolă" required autocomplete="current-password">
+  <button>Intră în cont</button>
+</form>
+<form id="stats" hidden>
+  <select id="site" aria-label="Site"></select>
+  <select id="days" aria-label="Perioada"><option value="1">24 ore</option><option value="7">7 zile</option><option value="30" selected>30 zile</option><option value="365">1 an</option></select>
+  <button>Arată statisticile</button>
+  <button type="button" id="csv" disabled>Exportă CSV</button>
+</form>
+<div id="out"></div>
+<h2>Audit SEO</h2>
+<form id="audit">
+  <input id="page" type="url" placeholder="https://exemplu.ro/" aria-label="Adresa paginii" required>
+  <input id="psi" type="password" placeholder="Cheie PageSpeed (opțional)" aria-label="Cheie PageSpeed">
+  <button>Auditează pagina</button>
+</form>
+<div id="seo"></div>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text ?? '' });
+const { url, key } = window.URMAR;
+let token, report = {};
+const region = new Intl.DisplayNames(['ro'], { type: 'region' });
+function section(title, rows) {
+  const box = el('section'), table = el('table');
+  for (const row of rows) table.appendChild(el('tr')).append(...row.map(c => el('td', c)));
+  box.append(el('h2', title), table);
+  return box;
+}
+async function json(address, options) {
+  const r = await fetch(address, options), body = await r.json();
+  if (!r.ok) throw new Error(body.error?.message || body.error_description || body.msg || body.message || r.status);
+  return body;
+}
+const api = (path, body) => json(url + path, {
+  method: body ? 'POST' : 'GET',
+  headers: { apikey: key, 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+  body: body && JSON.stringify(body)
+});
+const on = (id, fn) => $(id).onsubmit = async e => {
+  e.preventDefault();
+  $('msg').textContent = 'Se încarcă…';
+  try { $('msg').textContent = await fn() || ''; }
+  catch (err) { $('msg').textContent = err.message; }
+};
+on('login', async () => {
+  token = (await api('/auth/v1/token?grant_type=password', { email: $('email').value, password: $('pass').value })).access_token;
+  const sites = await api('/rest/v1/sites?select=host');
+  $('site').replaceChildren(...sites.map(s => el('option', s.host)));
+  $('login').hidden = true;
+  $('stats').hidden = false;
+  return sites.length ? '' : 'Niciun site. Adaugă unul cu comanda din setup.sql.';
+});
+on('stats', async () => {
+  $('csv').disabled = true;
+  const args = { p_site: $('site').value, p_days: +$('days').value };
+  const [data, countries] = await Promise.all([api('/rest/v1/rpc/report', args), api('/rest/v1/rpc/countries', args)]);
+  if (countries.length) data['Țări (estimate)'] = countries.map(([code, n]) => [region.of(code), n]);
+  report = data;
+  $('csv').disabled = !Object.keys(data).length;
+  $('out').replaceChildren(...Object.entries(data).map(([t, r]) => section(t, r)));
+  return Object.keys(data).length ? '' : 'Nu există date pentru această perioadă.';
+});
+$('csv').onclick = () => {
+  // Prefix formula characters so spreadsheets treat visitor-supplied text as text.
+  const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
+  const lines = [['Raport', 'Valoare', 'Număr'], ...Object.entries(report).flatMap(([t, rows]) => rows.map(r => [t, ...r]))];
+  const blob = new Blob(['\ufeff' + lines.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(el('a'), { href: URL.createObjectURL(blob), download: `urmar-${new Date().toISOString().slice(0, 10)}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+on('audit', async () => {
+  const q = new URLSearchParams({ url: $('page').value, strategy: 'mobile' });
+  q.append('category', 'seo');
+  q.append('category', 'performance');
+  if ($('psi').value) q.set('key', $('psi').value);
+  const { lighthouseResult: r } = await json(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${q}`);
+  $('seo').replaceChildren(...Object.values(r.categories).map(c => section(
+    `${c.title}: ${Math.round(c.score * 100)}/100`,
+    c.auditRefs.map(ref => r.audits[ref.id])
+      .filter(a => a.score !== null && a.score < 0.9)
+      .map(a => ['❌', a.title, a.displayValue || ''])
+  )));
+});
+</script>
+</body>
+</html>
