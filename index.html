@@ -6,106 +6,200 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.supabase.co https://www.googleapis.com">
 <title>Urmar: trafic și SEO</title>
 <style>
-:root{color-scheme:light dark;--ink:light-dark(#16232e,#e6eef2);--bg:light-dark(#f3f7f8,#0f1a22);--line:light-dark(#c5d5da,#2c404d);--hi:light-dark(#00707a,#4fd1d9)}
-body{max-width:70rem;margin:auto;padding:1.5rem;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-h1{color:var(--hi)}input,select,button{font:inherit;padding:.45rem .6rem;max-width:100%}
-form{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:1rem}
-#out,#seo{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr))}
-h2{font-size:1rem;border-bottom:2px solid var(--hi)}
-table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--line);padding:.3rem;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+:root{color-scheme:light dark;--ink:light-dark(#1d2b27,#e4efea);--bg:light-dark(#eef3f0,#101815);--card:light-dark(#fff,#19241f);--line:light-dark(#d3ded8,#2e3f37);--hi:light-dark(#0b6b4f,#5fd3a8);--mark:light-dark(#b4530a,#ffb268)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header,main{max-width:68rem;margin:auto;padding:1rem}
+header{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+h1{margin:0 auto 0 0;color:var(--hi);font:700 1.7rem Georgia,serif}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.45rem .7rem;max-width:100%}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--hi)}
+nav{display:flex;flex-wrap:wrap;gap:.25rem;border-bottom:2px solid var(--line);margin-bottom:1rem}
+nav button{border:0;background:none;border-bottom:3px solid transparent;border-radius:0}
+nav button[aria-current]{border-color:var(--hi);color:var(--hi);font-weight:700}
+form,.bar{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem;align-items:center}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr))}
+section,article{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;min-width:0}
+article{margin-bottom:.7rem}
+h2{font-size:1rem;margin:0 0 .5rem}
+table{width:100%;border-collapse:collapse}td{border-top:1px solid var(--line);padding:.3rem;overflow-wrap:anywhere}td:last-child:not(:first-child){text-align:right}
+td meter{width:100%}
+small{opacity:.75}
+ol{list-style:none;margin:.5rem 0 0 .35rem;padding:0;border-left:2px solid var(--hi)}
+li{padding:.15rem 0 .15rem .9rem;position:relative;overflow-wrap:anywhere}
+li::before{content:'';position:absolute;left:-6px;top:.65rem;width:10px;height:10px;border-radius:50%;background:var(--hi)}
+li.exit::before,li.download::before{background:var(--mark)}
+.big{font:700 2rem Georgia,serif;color:var(--hi)}
 </style>
 </head>
 <body>
-<h1>Urmar</h1>
-<p id="msg" role="status"></p>
-<form id="login">
-  <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" required autocomplete="username">
-  <input id="pass" type="password" placeholder="Parolă" aria-label="Parolă" required autocomplete="current-password">
-  <button>Intră în cont</button>
-</form>
-<form id="stats" hidden>
-  <select id="site" aria-label="Site"></select>
-  <select id="days" aria-label="Perioada"><option value="1">24 ore</option><option value="7">7 zile</option><option value="30" selected>30 zile</option><option value="365">1 an</option></select>
-  <button>Arată statisticile</button>
-  <button type="button" id="csv" disabled>Exportă CSV</button>
-</form>
-<div id="out"></div>
-<h2>Audit SEO</h2>
-<form id="audit">
-  <input id="page" type="url" placeholder="https://exemplu.ro/" aria-label="Adresa paginii" required>
-  <input id="psi" type="password" placeholder="Cheie PageSpeed (opțional)" aria-label="Cheie PageSpeed">
-  <button>Auditează pagina</button>
-</form>
-<div id="seo"></div>
+<header>
+  <h1>Urmar</h1>
+  <div id="controls" class="bar" hidden>
+    <select id="site" aria-label="Site"></select>
+    <select id="days" aria-label="Perioada"><option value="1">24 ore</option><option value="7">7 zile</option><option value="30" selected>30 zile</option><option value="365">1 an</option></select>
+    <button id="refresh">Actualizează</button>
+    <label><input type="checkbox" id="live"> Live</label>
+    <button id="csv">Exportă CSV</button>
+  </div>
+</header>
+<main>
+  <p id="msg" role="status"></p>
+  <form id="login">
+    <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" required autocomplete="username">
+    <input id="pass" type="password" placeholder="Parolă" aria-label="Parolă" required autocomplete="current-password">
+    <button>Intră în cont</button>
+  </form>
+  <nav id="nav"></nav>
+  <div id="filterbar" hidden><form id="nofilter"><input id="filter" type="search" placeholder="Filtrează: pagină, țară, sursă, browser" aria-label="Filtrează vizitele"></form></div>
+  <div id="out"></div>
+  <div id="seo" hidden>
+    <form id="audit">
+      <input id="page" type="url" placeholder="https://exemplu.ro/" aria-label="Adresa paginii" required>
+      <input id="psi" type="password" placeholder="Cheie PageSpeed" aria-label="Cheie PageSpeed">
+      <button>Auditează pagina</button>
+    </form>
+    <div id="scores" class="grid"></div>
+  </div>
+</main>
 <script src="config.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text ?? '' });
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 const { url, key } = window.URMAR;
-let token, report = {};
+const TABS = ['Sumar', 'Activitate', 'Pagini', 'Surse', 'Vizitatori', 'SEO'];
+const GROUPS = {
+  Pagini: ['Pagini populare', 'Pagini de intrare', 'Pagini de ieșire', 'Trasee (pagini pe vizită)'],
+  Surse: ['Surse', 'Campanii UTM', 'Trafic plătit', 'Linkuri externe', 'Descărcări'],
+  Vizitatori: ['Țări (estimate)', 'Browsere', 'Dispozitive']
+};
+let session, tab = 'Sumar', report = {}, visits = [];
 const region = new Intl.DisplayNames(['ro'], { type: 'region' });
-function section(title, rows) {
-  const box = el('section'), table = el('table');
-  for (const row of rows) table.appendChild(el('tr')).append(...row.map(c => el('td', c)));
-  box.append(el('h2', title), table);
-  return box;
-}
+const country = code => code ? region.of(code) : 'Țară necunoscută';
+
 async function json(address, options) {
   const r = await fetch(address, options), body = await r.json();
-  if (!r.ok) throw new Error(body.error?.message || body.error_description || body.msg || body.message || r.status);
+  if (!r.ok) throw Object.assign(new Error(body.error?.message || body.error_description || body.msg || body.message || r.status), { status: r.status });
   return body;
 }
-const api = (path, body) => json(url + path, {
-  method: body ? 'POST' : 'GET',
+const post = (path, body, token) => json(url + path, {
+  method: 'POST',
   headers: { apikey: key, 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
-  body: body && JSON.stringify(body)
+  body: JSON.stringify(body)
 });
-const on = (id, fn) => $(id).onsubmit = async e => {
-  e.preventDefault();
-  $('msg').textContent = 'Se încarcă…';
-  try { $('msg').textContent = await fn() || ''; }
+async function rpc(name, args) {
+  try { return await post(`/rest/v1/rpc/${name}`, args, session.access_token); }
+  catch (e) {
+    if (e.status !== 401) throw e;
+    session = await post('/auth/v1/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    return post(`/rest/v1/rpc/${name}`, args, session.access_token);
+  }
+}
+const guard = fn => async e => {
+  e?.preventDefault();
+  try { $('msg').textContent = ''; await fn(); }
   catch (err) { $('msg').textContent = err.message; }
 };
-on('login', async () => {
-  token = (await api('/auth/v1/token?grant_type=password', { email: $('email').value, password: $('pass').value })).access_token;
-  const sites = await api('/rest/v1/sites?select=host');
+
+function table(title, rows) {
+  const box = el('section'), t = el('table'), max = Math.max(...rows.map(r => r[1]), 1);
+  for (const [name, n] of rows) {
+    const tr = t.appendChild(el('tr')), bar = Object.assign(el('meter'), { max, value: n });
+    const first = el('td', name);
+    first.append(bar);
+    tr.append(first, el('td', n));
+  }
+  box.append(el('h2', title), rows.length ? t : el('small', 'Nu există date.'));
+  return box;
+}
+function card(v) {
+  const box = el('article'), list = el('ol');
+  box.append(
+    el('h2', `${country(v.country)}, ${new Date(v.ended).toLocaleString('ro-RO')}`),
+    el('div', `${v.browser}, ${v.device}. Pagini: ${v.views}`),
+    el('small', `Sursa: ${v.referrer || 'directă sau ascunsă'}${v.campaign ? `, campanie: ${v.campaign}` : ''}${v.paid ? ', trafic plătit' : ''}`),
+    list
+  );
+  for (const p of v.pages) list.append(el('li', `${new Date(p.t).toLocaleTimeString('ro-RO')}  ${p.path}`, p.type));
+  return box;
+}
+function render() {
+  $('nav').replaceChildren(...TABS.map(name => {
+    const b = el('button', name);
+    if (name === tab) b.setAttribute('aria-current', 'page');
+    b.onclick = () => { tab = name; render(); };
+    return b;
+  }));
+  $('seo').hidden = tab !== 'SEO';
+  $('filterbar').hidden = tab !== 'Activitate';
+  const out = $('out');
+  out.className = tab === 'Activitate' ? '' : 'grid';
+  if (tab === 'SEO' || !session) return out.replaceChildren();
+  if (tab === 'Activitate') {
+    const q = $('filter').value.toLowerCase();
+    const shown = visits.filter(v => [country(v.country), v.browser, v.device, v.referrer, v.campaign, ...v.pages.map(p => p.path)].join(' ').toLowerCase().includes(q));
+    return out.replaceChildren(...(shown.length ? shown.map(card) : [el('p', 'Nicio vizită pentru acest filtru sau această perioadă.')]));
+  }
+  if (tab === 'Sumar') {
+    const days = report['Afișări pe zile'] ?? [];
+    const totals = [['Afișări de pagină', days.reduce((s, d) => s + d[1], 0)], [visits.length === 100 ? 'Vizite (ultimele 100 afișate)' : 'Vizite', visits.length]];
+    return out.replaceChildren(...totals.map(([name, n]) => {
+      const s = el('section');
+      s.append(el('h2', name), el('div', n, 'big'));
+      return s;
+    }), table('Afișări pe zile', days));
+  }
+  out.replaceChildren(...GROUPS[tab].map(t => table(t, report[t] ?? [])));
+}
+async function load() {
+  const args = { p_site: $('site').value, p_days: +$('days').value };
+  if (!args.p_site) return;
+  const [data, countries, recent] = await Promise.all(['report', 'countries', 'activity'].map(n => rpc(n, args)));
+  data['Țări (estimate)'] = countries.map(([code, n]) => [country(code), n]);
+  report = data; visits = recent;
+  render();
+}
+
+$('login').onsubmit = guard(async () => {
+  session = await post('/auth/v1/token?grant_type=password', { email: $('email').value, password: $('pass').value });
+  const sites = await json(`${url}/rest/v1/sites?select=host`, { headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
   $('site').replaceChildren(...sites.map(s => el('option', s.host)));
   $('login').hidden = true;
-  $('stats').hidden = false;
-  return sites.length ? '' : 'Niciun site. Adaugă unul cu comanda din setup.sql.';
+  $('controls').hidden = false;
+  await load();
 });
-on('stats', async () => {
-  $('csv').disabled = true;
-  const args = { p_site: $('site').value, p_days: +$('days').value };
-  const [data, countries] = await Promise.all([api('/rest/v1/rpc/report', args), api('/rest/v1/rpc/countries', args)]);
-  if (countries.length) data['Țări (estimate)'] = countries.map(([code, n]) => [region.of(code), n]);
-  report = data;
-  $('csv').disabled = !Object.keys(data).length;
-  $('out').replaceChildren(...Object.entries(data).map(([t, r]) => section(t, r)));
-  return Object.keys(data).length ? '' : 'Nu există date pentru această perioadă.';
-});
+$('refresh').onclick = $('site').onchange = $('days').onchange = guard(load);
+$('nofilter').onsubmit = e => e.preventDefault();
+$('filter').oninput = render;
+setInterval(() => { if ($('live').checked && !document.hidden) guard(load)(); }, 30000);
 $('csv').onclick = () => {
-  // Prefix formula characters so spreadsheets treat visitor-supplied text as text.
   const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
-  const lines = [['Raport', 'Valoare', 'Număr'], ...Object.entries(report).flatMap(([t, rows]) => rows.map(r => [t, ...r]))];
-  const blob = new Blob(['\ufeff' + lines.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = Object.assign(el('a'), { href: URL.createObjectURL(blob), download: `urmar-${new Date().toISOString().slice(0, 10)}.csv` });
+  const rows = [['Ora', 'Țară', 'Browser', 'Dispozitiv', 'Sursă', 'Tip', 'Pagină'],
+    ...visits.flatMap(v => v.pages.map(p => [p.t, country(v.country), v.browser, v.device, v.referrer, p.type, p.path]))];
+  const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(el('a'), { href: URL.createObjectURL(blob), download: 'urmar-vizite.csv' });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
-on('audit', async () => {
+$('audit').onsubmit = guard(async () => {
+  $('msg').textContent = 'Se auditează…';
   const q = new URLSearchParams({ url: $('page').value, strategy: 'mobile' });
   q.append('category', 'seo');
   q.append('category', 'performance');
   if ($('psi').value) q.set('key', $('psi').value);
   const { lighthouseResult: r } = await json(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${q}`);
-  $('seo').replaceChildren(...Object.values(r.categories).map(c => section(
-    `${c.title}: ${Math.round(c.score * 100)}/100`,
-    c.auditRefs.map(ref => r.audits[ref.id])
-      .filter(a => a.score !== null && a.score < 0.9)
-      .map(a => ['❌', a.title, a.displayValue || ''])
-  )));
+  $('scores').replaceChildren(...Object.values(r.categories).map(c => {
+    const box = el('section');
+    box.append(el('h2', c.title), el('div', `${Math.round(c.score * 100)}/100`, 'big'));
+    for (const ref of c.auditRefs) {
+      const a = r.audits[ref.id];
+      if (a.score !== null && a.score < 0.9) box.append(el('p', `${a.title} ${a.displayValue ?? ''}`));
+    }
+    return box;
+  }));
+  $('msg').textContent = '';
 });
+render();
 </script>
 </body>
 </html>
