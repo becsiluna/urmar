@@ -9,13 +9,18 @@
     if (!id) sessionStorage.setItem('urmar', id = crypto.randomUUID());
     return id;
   };
+  const vid = () => {
+    let id = localStorage.getItem('urmar_v');
+    if (!id) localStorage.setItem('urmar_v', id = crypto.randomUUID());
+    return id;
+  };
   const send = (type, path) => {
     if (!allowed || navigator.webdriver) return;
     const q = new URLSearchParams(location.search);
     let referrer = '';
     try { referrer = new URL(document.referrer).hostname; } catch {}
     navigator.sendBeacon(`${url}/functions/v1/collect`, JSON.stringify({
-        site, sid: sid(), type, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, path: path.slice(0, 300),
+        site, sid: sid(), vid: vid(), type, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, path: path.slice(0, 300),
       browser: `${browser} / ${/Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : 'Linux/altul'}`,
         device: `${/Mobi/.test(ua) ? 'Mobil' : 'Desktop/tabletă'} ${screen.width}x${screen.height}`.slice(0, 30),
         referrer: referrer === location.hostname ? '' : referrer.slice(0, 200),
@@ -29,7 +34,7 @@
   };
   const consent = ok => {
     allowed = !!ok;
-    if (allowed) view(); else { sessionStorage.removeItem('urmar'); last = ''; }
+    if (allowed) view(); else { sessionStorage.removeItem('urmar'); localStorage.removeItem('urmar_v'); last = ''; }
   };
   window.urmar = { consent };
   if (window.__tcfapi) window.__tcfapi('addEventListener', 2, (d, ok) => {
