@@ -117,6 +117,9 @@ function card(v) {
   box.append(
     el('h2', `${country(v.country)}, ${new Date(v.ended).toLocaleString('ro-RO')}`),
     el('div', `${v.browser}, ${v.device}. Pagini: ${v.views}`),
+    el('div', `${v.city || 'Oraș necunoscut'} · ${v.isp || 'furnizor necunoscut'} · IP ${v.ip || 'indisponibil'}`),
+    el('div', v.sessions > 1 ? `Vizitator recurent: ${v.sessions} sesiuni (ID ${v.vid.slice(0, 8)})` : 'Vizitator nou'),
+    ...(v.lat == null ? [] : [Object.assign(el('a', 'Vezi pe hartă'), { href: `https://www.openstreetmap.org/?mlat=${+v.lat}&mlon=${+v.lon}#map=9/${+v.lat}/${+v.lon}`, target: '_blank', rel: 'noopener noreferrer' }), el('br')]),
     el('small', `Sursa: ${v.referrer || 'directă sau ascunsă'}${v.campaign ? `, campanie: ${v.campaign}` : ''}${v.paid ? ', trafic plătit' : ''}`),
     list
   );
@@ -137,7 +140,7 @@ function render() {
   if (tab === 'SEO' || !session) return out.replaceChildren();
   if (tab === 'Activitate') {
     const q = $('filter').value.toLowerCase();
-    const shown = visits.filter(v => [country(v.country), v.browser, v.device, v.referrer, v.campaign, ...v.pages.map(p => p.path)].join(' ').toLowerCase().includes(q));
+    const shown = visits.filter(v => [country(v.country), v.city, v.isp, v.ip, v.browser, v.device, v.referrer, v.campaign, ...v.pages.map(p => p.path)].join(' ').toLowerCase().includes(q));
     return out.replaceChildren(...(shown.length ? shown.map(card) : [el('p', 'Nicio vizită pentru acest filtru sau această perioadă.')]));
   }
   if (tab === 'Sumar') {
@@ -174,8 +177,8 @@ $('filter').oninput = render;
 setInterval(() => { if ($('live').checked && !document.hidden) guard(load)(); }, 30000);
 $('csv').onclick = () => {
   const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
-  const rows = [['Ora', 'Țară', 'Browser', 'Dispozitiv', 'Sursă', 'Tip', 'Pagină'],
-    ...visits.flatMap(v => v.pages.map(p => [p.t, country(v.country), v.browser, v.device, v.referrer, p.type, p.path]))];
+  const rows = [['Ora', 'Țară', 'Oraș', 'IP', 'Furnizor', 'Browser', 'Dispozitiv', 'Sursă', 'Tip', 'Pagină'],
+    ...visits.flatMap(v => v.pages.map(p => [p.t, country(v.country), v.city, v.ip, v.isp, v.browser, v.device, v.referrer, p.type, p.path]))];
   const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = Object.assign(el('a'), { href: URL.createObjectURL(blob), download: 'urmar-vizite.csv' });
   a.click();
