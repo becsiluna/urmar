@@ -30,6 +30,9 @@ li{padding:.15rem 0 .15rem .9rem;position:relative;overflow-wrap:anywhere}
 li::before{content:'';position:absolute;left:-6px;top:.65rem;width:10px;height:10px;border-radius:50%;background:var(--hi)}
 li.exit::before,li.download::before{background:var(--mark)}
 .big{font:700 2rem Georgia,serif;color:var(--hi)}
+.wide{grid-column:1/-1;overflow-x:auto}.wide table{min-width:36rem}
+svg{width:100%;height:auto;overflow:visible}svg.spark{width:9rem;height:2rem}
+textarea{width:100%;height:11rem;font:12px monospace;background:var(--card);color:var(--ink);box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -41,6 +44,7 @@ li.exit::before,li.download::before{background:var(--mark)}
     <button id="refresh">Actualizează</button>
     <label><input type="checkbox" id="live"> Live</label>
     <button id="csv">Exportă CSV</button>
+    <button id="logout">Delogare</button>
   </div>
 </header>
 <main>
@@ -67,13 +71,16 @@ li.exit::before,li.download::before{background:var(--mark)}
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 const { url, key } = window.URMAR;
-const TABS = ['Sumar', 'Activitate', 'Pagini', 'Surse', 'Vizitatori', 'SEO'];
+const TABS = ['Proiecte', 'Sumar', 'Activitate', 'Pagini', 'Surse', 'Vizitatori', 'SEO'];
 const GROUPS = {
   Pagini: ['Pagini populare', 'Pagini de intrare', 'Pagini de ieșire', 'Trasee (pagini pe vizită)'],
   Surse: ['Surse', 'Campanii UTM', 'Trafic plătit', 'Linkuri externe', 'Descărcări'],
   Vizitatori: ['Țări (estimate)', 'Browsere', 'Dispozitive']
 };
-let session, tab = 'Sumar', report = {}, visits = [];
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const SERIES = [['Afișări', 'var(--hi)'], ['Sesiuni', '#3b82c4'], ['Vizitatori', '#b0508a'], ['Vizitatori noi', 'var(--mark)']];
+let projects = [], trend = { days: [], totals: [0, 0, 0, 0] }, snippet = '';
+let session, tab = 'Proiecte', report = {}, visits = [];
 const region = new Intl.DisplayNames(['ro'], { type: 'region' });
 const country = code => code ? region.of(code) : 'Țară necunoscută';
 
@@ -87,11 +94,37 @@ const post = (path, body, token) => json(url + path, {
   headers: { apikey: key, 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
   body: JSON.stringify(body)
 });
+const STORE = 'urmar_session';
+let refreshing;
+const save = s => { session = s; localStorage.setItem(STORE, s.refresh_token); };
+function signedOut() {
+  session = undefined; report = {}; visits = []; projects = []; snippet = '';
+  $('login').hidden = false; $('controls').hidden = true; $('pass').value = '';
+  render();
+}
+function renew() {
+  return refreshing ??= (async () => {
+    try { save(await post('/auth/v1/token?grant_type=refresh_token', { refresh_token: localStorage.getItem(STORE) })); }
+    catch (e) {
+      if (e.status >= 400 && e.status < 500 && e.status !== 429) { localStorage.removeItem(STORE); signedOut(); }
+      throw e;
+    }
+  })().finally(() => { refreshing = undefined; });
+}
+async function start() {
+  const sites = await json(`${url}/rest/v1/sites?select=host`, { headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
+  const current = $('site').value;
+  $('site').replaceChildren(...sites.map(s => el('option', s.host)));
+  if (sites.some(s => s.host === current)) $('site').value = current;
+  $('login').hidden = true;
+  $('controls').hidden = false;
+  await load();
+}
 async function rpc(name, args) {
   try { return await post(`/rest/v1/rpc/${name}`, args, session.access_token); }
   catch (e) {
     if (e.status !== 401) throw e;
-    session = await post('/auth/v1/token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    await renew();
     return post(`/rest/v1/rpc/${name}`, args, session.access_token);
   }
 }
@@ -126,6 +159,74 @@ function card(v) {
   for (const p of v.pages) list.append(el('li', `${new Date(p.t).toLocaleTimeString('ro-RO')}  ${p.path}`, p.type));
   return box;
 }
+function svg(tag, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+function plot(lines, w, h, cls) {
+  const max = Math.max(1, ...lines.flatMap(l => l[0]));
+  const box = svg('svg', { viewBox: `0 0 ${w} ${h}`, class: cls, role: 'img', 'aria-label': `Evoluție, maxim ${max}` });
+  for (const [values, color] of lines) box.append(svg('polyline', { fill: 'none', stroke: color, 'stroke-width': 2,
+    points: values.map((n, i) => `${(i * w) / Math.max(values.length - 1, 1)},${h - 2 - (n / max) * (h - 4)}`).join(' ') }));
+  return box;
+}
+function chart() {
+  const box = el('section', '', 'wide'), legend = el('div', '', 'bar'), days = trend.days;
+  SERIES.forEach(([name, color], i) => {
+    const item = el('div'), label = el('small', name);
+    label.style.borderTop = `4px solid ${color}`;
+    item.append(label, el('div', trend.totals[i], 'big'));
+    legend.append(item);
+  });
+  box.append(el('h2', `${$('site').value}: ${days[0]?.[0] ?? ''} – ${days.at(-1)?.[0] ?? ''} (maxim 90 de zile)`),
+    plot(SERIES.map(([, color], i) => [days.map(d => d[i + 1]), color]), 800, 220), legend);
+  return box;
+}
+function install(host) {
+  return `<script src='${new URL('t.js', location.href)}'
+  data-site='${host}' data-url='${url}'></scr` + `ipt>
+<script>
+//<![CDATA[
+document.addEventListener('cookieyes_banner_load', function (e) {
+  window.urmar.consent(e.detail.categories.analytics);
+});
+document.addEventListener('cookieyes_consent_update', function (e) {
+  window.urmar.consent(e.detail.accepted.includes('analytics'));
+});
+//]]>
+</scr` + `ipt>`;
+}
+function projectList() {
+  const box = el('section', '', 'wide'), t = el('table'), form = el('form');
+  const input = Object.assign(el('input'), { placeholder: 'adresa-site.ro', required: true, ariaLabel: 'Adresa site-ului nou' });
+  const head = t.appendChild(el('tr'));
+  head.append(...['Proiect', '14 zile', 'Azi', 'Ieri', 'Luna', 'Total', ''].map(x => el('th', x)));
+  for (const p of projects) {
+    const tr = t.appendChild(el('tr')), graph = el('td'), actions = el('td');
+    const open = el('button', 'Deschide'), code = el('button', 'Cod');
+    open.onclick = guard(async () => { $('site').value = p.host; tab = 'Sumar'; await load(); });
+    code.onclick = () => { snippet = install(p.host); render(); };
+    graph.append(plot([[p.series, 'var(--hi)']], 140, 30, 'spark'));
+    actions.append(open, code);
+    tr.append(el('td', p.host), graph, ...[p.today, p.yesterday, p.month, p.total].map(n => el('td', n)), actions);
+  }
+  form.append(input, el('button', 'Adaugă site'));
+  form.onsubmit = guard(async () => {
+    const raw = input.value.trim();
+    const host = new URL(raw.includes('://') ? raw : `https://${raw}`).hostname;
+    await renew();
+    const r = await fetch(`${url}/rest/v1/sites`, { method: 'POST', body: JSON.stringify({ host }),
+      headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' } });
+    if (!r.ok) throw new Error(r.status === 409 ? 'Site-ul este deja înregistrat.' : (await r.json()).message);
+    snippet = install(host);
+    await start();
+  });
+  box.append(el('h2', 'Proiectele tale'), form, t);
+  if (snippet) box.append(el('p', 'Cod de instalare: pune-l în <head>, după scriptul CookieYes.'),
+    Object.assign(el('textarea'), { value: snippet, readOnly: true, ariaLabel: 'Cod de instalare' }));
+  return box;
+}
 function render() {
   $('nav').replaceChildren(...TABS.map(name => {
     const b = el('button', name);
@@ -143,20 +244,15 @@ function render() {
     const shown = visits.filter(v => [country(v.country), v.city, v.isp, v.ip, v.browser, v.device, v.referrer, v.campaign, ...v.pages.map(p => p.path)].join(' ').toLowerCase().includes(q));
     return out.replaceChildren(...(shown.length ? shown.map(card) : [el('p', 'Nicio vizită pentru acest filtru sau această perioadă.')]));
   }
-  if (tab === 'Sumar') {
-    const days = report['Afișări pe zile'] ?? [];
-    const totals = [['Afișări de pagină', days.reduce((s, d) => s + d[1], 0)], [visits.length === 100 ? 'Vizite (ultimele 100 afișate)' : 'Vizite', visits.length]];
-    return out.replaceChildren(...totals.map(([name, n]) => {
-      const s = el('section');
-      s.append(el('h2', name), el('div', n, 'big'));
-      return s;
-    }), table('Afișări pe zile', days));
-  }
+  if (tab === 'Proiecte') return out.replaceChildren(projectList());
+  if (tab === 'Sumar') return out.replaceChildren(chart(), table('Pagini populare', report['Pagini populare'] ?? []), table('Surse', report['Surse'] ?? []));
   out.replaceChildren(...GROUPS[tab].map(t => table(t, report[t] ?? [])));
 }
 async function load() {
   const args = { p_site: $('site').value, p_days: +$('days').value };
-  if (!args.p_site) return;
+  projects = await rpc('overview', { p_tz: TZ });
+  if (!args.p_site) return render();
+  trend = await rpc('trend', { ...args, p_tz: TZ });
   const [data, countries, recent] = await Promise.all(['report', 'countries', 'activity'].map(n => rpc(n, args)));
   data['Țări (estimate)'] = countries.map(([code, n]) => [country(code), n]);
   report = data; visits = recent;
@@ -164,13 +260,16 @@ async function load() {
 }
 
 $('login').onsubmit = guard(async () => {
-  session = await post('/auth/v1/token?grant_type=password', { email: $('email').value, password: $('pass').value });
-  const sites = await json(`${url}/rest/v1/sites?select=host`, { headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
-  $('site').replaceChildren(...sites.map(s => el('option', s.host)));
-  $('login').hidden = true;
-  $('controls').hidden = false;
-  await load();
+  save(await post('/auth/v1/token?grant_type=password', { email: $('email').value, password: $('pass').value }));
+  await start();
 });
+$('logout').onclick = guard(async () => {
+  const token = session?.access_token;
+  localStorage.removeItem(STORE);
+  signedOut();
+  if (token) await fetch(`${url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${token}` } });
+});
+addEventListener('storage', e => { if (e.key === STORE && !e.newValue) signedOut(); });
 $('refresh').onclick = $('site').onchange = $('days').onchange = guard(load);
 $('nofilter').onsubmit = e => e.preventDefault();
 $('filter').oninput = render;
@@ -203,6 +302,7 @@ $('audit').onsubmit = guard(async () => {
   $('msg').textContent = '';
 });
 render();
+if (localStorage.getItem(STORE)) guard(async () => { await renew(); await start(); })();
 </script>
 </body>
 </html>
