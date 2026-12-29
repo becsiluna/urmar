@@ -1,0 +1,40 @@
+name: Actualizare modele Android
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: write
+  pages: write
+jobs:
+  devices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Genereaza devices.json din lista oficiala Google Play
+        run: |
+          curl -fsSL --retry 3 -o /tmp/d.csv https://storage.googleapis.com/play_public/supported_devices.csv
+          python3 - <<'PY'
+          import csv, json
+          names = {}
+          with open('/tmp/d.csv', encoding='utf-16', newline='') as f:
+              for row in csv.DictReader(f):
+                  brand, name, model = (row[k].strip() for k in ('Retail Branding', 'Marketing Name', 'Model'))
+                  if name and model:
+                      full = name if name.lower().startswith(brand.lower()) else f'{brand} {name}'
+                      names.setdefault(model.lower()[:18].strip(), full.strip())
+          assert len(names) > 10000, 'lista pare incompleta'
+          with open('devices.json', 'w', encoding='utf-8') as f:
+              json.dump(names, f, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
+          PY
+      - name: Publica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add devices.json
+          git diff --cached --quiet && exit 0
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git commit -m "Actualizare devices.json"
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
