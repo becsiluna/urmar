@@ -14,15 +14,23 @@
     if (!id) localStorage.setItem('urmar_v', id = crypto.randomUUID());
     return id;
   };
-  const send = (type, path) => {
+  // Chromium on Android can report the model; iOS, Firefox and desktop browsers do not.
+  let model;
+  const deviceName = () => model ??= Promise.resolve(navigator.userAgentData?.getHighEntropyValues(['model']))
+    .then(v => v?.model, () => '')
+    .then(m => m || (/iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+      : /Mobi/.test(ua) ? 'Mobil' : 'Desktop'));
+  const send = async (type, path) => {
     if (!allowed || navigator.webdriver) return;
     const q = new URLSearchParams(location.search);
     let referrer = '';
     try { referrer = new URL(document.referrer).hostname; } catch {}
+    const name = await deviceName();
+    if (!allowed) return;
     navigator.sendBeacon(`${url}/functions/v1/collect`, JSON.stringify({
         site, sid: sid(), vid: vid(), type, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, path: path.slice(0, 300),
       browser: `${browser} / ${/Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : 'Linux/altul'}`,
-        device: `${/Mobi/.test(ua) ? 'Mobil' : 'Desktop/tabletă'} ${screen.width}x${screen.height}`.slice(0, 30),
+        device: `${name.slice(0, 18)} ${screen.width}x${screen.height}`.slice(0, 30),
         referrer: referrer === location.hostname ? '' : referrer.slice(0, 200),
         campaign: ['utm_source', 'utm_medium', 'utm_campaign'].map(k => q.get(k)).filter(Boolean).join(' / ').slice(0, 200),
         paid: ['gclid', 'msclkid'].some(k => q.has(k)) || ['cpc', 'ppc', 'paid'].includes(q.get('utm_medium'))
