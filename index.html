@@ -7,6 +7,7 @@
 <title>Urmar: trafic și SEO</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
+.pin{background:none;border:0}
 #map{height:65vh;border-radius:8px;border:1px solid var(--line);margin-bottom:1rem}
 [hidden]{display:none!important}
 :root{color-scheme:light dark;--ink:light-dark(#1d2b27,#e4efea);--bg:light-dark(#eef3f0,#101815);--card:light-dark(#fff,#19241f);--line:light-dark(#d3ded8,#2e3f37);--hi:light-dark(#0b6b4f,#5fd3a8);--mark:light-dark(#b4530a,#ffb268)}
@@ -58,6 +59,7 @@ textarea{width:100%;height:11rem;font:12px monospace;background:var(--card);colo
   </form>
   <nav id="nav"></nav>
   <div id="filterbar" hidden><form id="nofilter"><input id="filter" type="search" placeholder="Filtrează: pagină, țară, sursă, browser" aria-label="Filtrează vizitele"></form></div>
+  <p id="mapinfo" hidden></p>
   <div id="map" hidden></div>
   <div id="out"></div>
   <div id="seo" hidden>
@@ -233,7 +235,7 @@ function projectList() {
   return box;
 }
 function drawMap() {
-  $('map').hidden = tab !== 'Hartă' || !session;
+  $('map').hidden = $('mapinfo').hidden = tab !== 'Hartă' || !session;
   if ($('map').hidden) return;
   if (!map) {
     map = L.map('map').setView([48, 15], 4);
@@ -243,10 +245,25 @@ function drawMap() {
   }
   map.invalidateSize();
   markers.clearLayers();
-  for (const v of visits.filter(v => v.lat != null && v.lon != null)) {
-    const info = el('div', `${v.city || country(v.country)} · ${v.device} · ${v.browser} · ${new Date(v.ended).toLocaleString('ro-RO')}`);
-    L.circleMarker([v.lat, v.lon], { radius: 8, color: '#0b6b4f', fillOpacity: .6 }).bindPopup(info).addTo(markers);
+  const located = visits.filter(v => v.lat != null && v.lon != null), points = [], seen = {};
+  $('mapinfo').textContent = `🟢 nou · 🟡 revenit. ${located.length} din ${visits.length} vizite au coordonate.`;
+  for (const v of located) {
+    // Visitors in the same city share coordinates: spread them so every pin stays reachable.
+    const k = `${v.lat},${v.lon}`, i = seen[k] = (seen[k] ?? -1) + 1;
+    const point = [+v.lat + (i ? Math.sin(i) * .012 : 0), +v.lon + (i ? Math.cos(i) * .018 : 0)];
+    const color = v.sessions > 1 ? '#f2c200' : '#1f9d55';
+    const icon = L.divIcon({ className: 'pin', iconSize: [26, 36], iconAnchor: [13, 36], tooltipAnchor: [0, -30], popupAnchor: [0, -32],
+      html: `<svg viewBox="0 0 26 36" width="26" height="36"><path d="M13 1C6 1 1 6.5 1 13c0 9 12 22 12 22s12-13 12-22C25 6.5 20 1 13 1z" fill="${color}" stroke="#222"/><circle cx="13" cy="13" r="4.5" fill="#fff"/></svg>` });
+    const info = () => {
+      const box = el('div');
+      box.append(el('b', `${v.sessions > 1 ? `Revenit (${v.sessions} sesiuni)` : 'Vizitator nou'} · ${v.city || country(v.country)}`),
+        ...[`IP: ${v.ip || 'indisponibil'}`, `Dispozitiv: ${v.device}`, `Furnizor: ${v.isp || 'necunoscut'}`].map(t => el('div', t)));
+      return box;
+    };
+    L.marker(point, { icon }).bindTooltip(info(), { direction: 'top' }).bindPopup(info()).addTo(markers);
+    points.push(point);
   }
+  if (!focus && points.length) map.fitBounds(points, { padding: [40, 40], maxZoom: 9 });
   if (focus) { map.setView(focus, 10); focus = null; }
 }
 function render() {
