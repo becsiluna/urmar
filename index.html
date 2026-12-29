@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.supabase.co https://www.googleapis.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://cdn.jsdelivr.net; img-src https://tile.openstreetmap.org data:; connect-src https://*.supabase.co https://www.googleapis.com">
 <title>Urmar: trafic și SEO</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
+#map{height:65vh;border-radius:8px;border:1px solid var(--line);margin-bottom:1rem}
 [hidden]{display:none!important}
 :root{color-scheme:light dark;--ink:light-dark(#1d2b27,#e4efea);--bg:light-dark(#eef3f0,#101815);--card:light-dark(#fff,#19241f);--line:light-dark(#d3ded8,#2e3f37);--hi:light-dark(#0b6b4f,#5fd3a8);--mark:light-dark(#b4530a,#ffb268)}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
@@ -56,6 +58,7 @@ textarea{width:100%;height:11rem;font:12px monospace;background:var(--card);colo
   </form>
   <nav id="nav"></nav>
   <div id="filterbar" hidden><form id="nofilter"><input id="filter" type="search" placeholder="Filtrează: pagină, țară, sursă, browser" aria-label="Filtrează vizitele"></form></div>
+  <div id="map" hidden></div>
   <div id="out"></div>
   <div id="seo" hidden>
     <form id="audit">
@@ -67,11 +70,12 @@ textarea{width:100%;height:11rem;font:12px monospace;background:var(--card);colo
   </div>
 </main>
 <script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 const { url, key } = window.URMAR;
-const TABS = ['Proiecte', 'Sumar', 'Activitate', 'Pagini', 'Surse', 'Vizitatori', 'SEO'];
+const TABS = ['Proiecte', 'Sumar', 'Activitate', 'Hartă', 'Pagini', 'Surse', 'Vizitatori', 'SEO'];
 const GROUPS = {
   Pagini: ['Pagini populare', 'Pagini de intrare', 'Pagini de ieșire', 'Trasee (pagini pe vizită)'],
   Surse: ['Surse', 'Campanii UTM', 'Trafic plătit', 'Linkuri externe', 'Descărcări'],
@@ -80,6 +84,7 @@ const GROUPS = {
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const SERIES = [['Afișări', 'var(--hi)'], ['Sesiuni', '#3b82c4'], ['Vizitatori', '#b0508a'], ['Vizitatori noi', 'var(--mark)']];
 let projects = [], trend = { days: [], totals: [0, 0, 0, 0] }, snippet = '';
+let map, markers, focus;
 let session, tab = 'Proiecte', report = {}, visits = [];
 const region = new Intl.DisplayNames(['ro'], { type: 'region' });
 const country = code => code ? region.of(code) : 'Țară necunoscută';
@@ -152,7 +157,7 @@ function card(v) {
     el('div', `${v.browser}, ${v.device}. Pagini: ${v.views}`),
     el('div', `${v.city || 'Oraș necunoscut'} · ${v.isp || 'furnizor necunoscut'} · IP ${v.ip || 'indisponibil'}`),
     el('div', v.sessions > 1 ? `Vizitator recurent: ${v.sessions} sesiuni (ID ${v.vid.slice(0, 8)})` : 'Vizitator nou'),
-    ...(v.lat == null ? [] : [Object.assign(el('a', 'Vezi pe hartă'), { href: `https://www.openstreetmap.org/?mlat=${+v.lat}&mlon=${+v.lon}#map=9/${+v.lat}/${+v.lon}`, target: '_blank', rel: 'noopener noreferrer' }), el('br')]),
+    ...(v.lat == null ? [] : [Object.assign(el('button', 'Vezi pe hartă'), { onclick: () => { focus = [v.lat, v.lon]; tab = 'Hartă'; render(); } })]),
     el('small', `Sursa: ${v.referrer || 'directă sau ascunsă'}${v.campaign ? `, campanie: ${v.campaign}` : ''}${v.paid ? ', trafic plătit' : ''}`),
     list
   );
@@ -227,6 +232,23 @@ function projectList() {
     Object.assign(el('textarea'), { value: snippet, readOnly: true, ariaLabel: 'Cod de instalare' }));
   return box;
 }
+function drawMap() {
+  $('map').hidden = tab !== 'Hartă' || !session;
+  if ($('map').hidden) return;
+  if (!map) {
+    map = L.map('map').setView([48, 15], 4);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    markers = L.layerGroup().addTo(map);
+  }
+  map.invalidateSize();
+  markers.clearLayers();
+  for (const v of visits.filter(v => v.lat != null && v.lon != null)) {
+    const info = el('div', `${v.city || country(v.country)} · ${v.device} · ${v.browser} · ${new Date(v.ended).toLocaleString('ro-RO')}`);
+    L.circleMarker([v.lat, v.lon], { radius: 8, color: '#0b6b4f', fillOpacity: .6 }).bindPopup(info).addTo(markers);
+  }
+  if (focus) { map.setView(focus, 10); focus = null; }
+}
 function render() {
   $('nav').replaceChildren(...TABS.map(name => {
     const b = el('button', name);
@@ -236,9 +258,10 @@ function render() {
   }));
   $('seo').hidden = tab !== 'SEO';
   $('filterbar').hidden = tab !== 'Activitate';
+  drawMap();
   const out = $('out');
   out.className = tab === 'Activitate' ? '' : 'grid';
-  if (tab === 'SEO' || !session) return out.replaceChildren();
+  if (tab === 'SEO' || tab === 'Hartă' || !session) return out.replaceChildren();
   if (tab === 'Activitate') {
     const q = $('filter').value.toLowerCase();
     const shown = visits.filter(v => [country(v.country), v.city, v.isp, v.ip, v.browser, v.device, v.referrer, v.campaign, ...v.pages.map(p => p.path)].join(' ').toLowerCase().includes(q));
