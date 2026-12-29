@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://cdn.jsdelivr.net; img-src https://tile.openstreetmap.org data:; connect-src https://*.supabase.co https://www.googleapis.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://cdn.jsdelivr.net; img-src https://tile.openstreetmap.org data:; connect-src 'self' https://*.supabase.co https://www.googleapis.com">
 <title>Urmar: trafic și SEO</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
@@ -288,6 +288,18 @@ function render() {
   if (tab === 'Sumar') return out.replaceChildren(chart(), table('Pagini populare', report['Pagini populare'] ?? []), table('Surse', report['Surse'] ?? []));
   out.replaceChildren(...GROUPS[tab].map(t => table(t, report[t] ?? [])));
 }
+const BRANDS = [[/^(SM-|Galaxy)/i, 'Samsung'], [/^(moto|XT\d)/i, 'Motorola'], [/^Pixel/, 'Google'], [/^(iPhone|iPad)/, 'Apple'],
+  [/^(Redmi|POCO|Mi |M2\d{3}|2\d{4}[0-9A-Z]{3,})/i, 'Xiaomi'], [/^CPH\d/, 'Oppo/OnePlus'], [/^RMX\d/, 'Realme'], [/^V2\d{3}/, 'vivo'],
+  [/^Nokia/i, 'Nokia'], [/^(HUAWEI|ELS-|VOG-|ANE-|MAR-)/i, 'Huawei']];
+let deviceNames;
+const loadNames = () => deviceNames ??= fetch('devices.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+function branded(device, names) {
+  const [, model = device, size = ''] = device.match(/^(.*?)( \d+x\d+)?$/) ?? [];
+  const known = names[model.toLowerCase().trim()];
+  if (known) return known + size;
+  const brand = BRANDS.find(([pattern]) => pattern.test(device))?.[1];
+  return brand && !device.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${device}` : device;
+}
 async function load() {
   const args = { p_site: $('site').value, p_days: +$('days').value };
   projects = await rpc('overview', { p_tz: TZ });
@@ -295,7 +307,8 @@ async function load() {
   trend = await rpc('trend', { ...args, p_tz: TZ });
   const [data, countries, recent] = await Promise.all(['report', 'countries', 'activity'].map(n => rpc(n, args)));
   data['Țări (estimate)'] = countries.map(([code, n]) => [country(code), n]);
-  report = data; visits = recent;
+  report = data; const names = await loadNames();
+  visits = recent.map(v => ({ ...v, device: branded(v.device, names) }));
   render();
 }
 
